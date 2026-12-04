@@ -16,9 +16,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-START = "2022-12-05"   # first Monday on/after 2022-12-01
-END = "2025-12-29"     # last Monday on/before 2025-12-31
-DISTRICTS = [f"BK{i:02d}" for i in range(1, 19)]
+START = "2023-01-02"   # same window as 02_weekly_all_18_districts.csv
+END = "2025-12-22"
+DISTRICTS = [f"{i:02d} BROOKLYN" for i in range(1, 19)]
 
 
 def main(seed: int, out_dir: Path) -> None:
@@ -43,7 +43,7 @@ def main(seed: int, out_dir: Path) -> None:
         n = rng.negative_binomial(nb_k, p)
         for w, cnt in zip(weeks, n):
             rows.append((w.date().isoformat(), d, int(cnt)))
-    demand = pd.DataFrame(rows, columns=["week_start", "district", "n_requests"])
+    demand = pd.DataFrame(rows, columns=["week", "community_board", "new_requests"])
     demand.to_csv(out_dir / "demand_weekly.csv", index=False)
 
     # ---- capacity_weekly.csv (owner: B) ----
@@ -51,7 +51,7 @@ def main(seed: int, out_dir: Path) -> None:
     n_ctz = rng.poisson(0.5 * total_mu)       # work orders, not requests
     n_yrd = rng.poisson(0.45 * total_mu)
     capacity = pd.DataFrame({
-        "week_start": [w.date().isoformat() for w in weeks],
+        "week": [w.date().isoformat() for w in weeks],
         "n_ctz": n_ctz,
         "n_yrd": n_yrd,
     })
@@ -59,13 +59,13 @@ def main(seed: int, out_dir: Path) -> None:
 
     # ---- params.json (owner: B for r, C for the rest) ----
     params = {
-        "r": 2.0,                    # valid 311 requests per CTZ work order
-        "r_by_season": {},           # e.g. {"2022-23": 1.9, "2023-24": 2.1}
+        "r": 2.0,                    # 311 requests (all, as in 02 file) per CTZ work order
+        "r_by_year": {},             # e.g. {"2023": 1.9, "2024": 2.1}
         "alpha": 0.5,                # min coverage: x_d >= alpha * C / 18
         "service_days": 15,          # completion standard
-        "train_end": "2024-11-30",
-        "test_start": "2024-12-01",
-        "test_end": "2025-06-30",
+        "train_end": "2024-12-23",   # same split as 02 file
+        "test_start": "2024-12-30",
+        "test_end": "2025-12-22",
         "is_mock": True,
     }
     (out_dir / "params.json").write_text(json.dumps(params, indent=2))
