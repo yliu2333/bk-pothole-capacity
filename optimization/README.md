@@ -10,6 +10,7 @@ every week with the current backlog. Write-up and results: [method.md](method.md
 | `model.py` | ILP solver (scipy / HiGHS), greedy check, baselines |
 | `run_backtest.py` | Rolling backtest on the test split; capacity from DOT work orders (`dot_311_alignment/`); writes `results/` and `allocation.csv` |
 | `make_figures.py` | Report figures into `figures/` |
+| `robustness_ctz.py` | Robustness check: capacity from citizen-reported work orders only |
 
 ```bash
 pip install numpy pandas scipy matplotlib
