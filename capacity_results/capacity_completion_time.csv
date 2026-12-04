@@ -1,0 +1,7 @@
+series,time_basis,cohort_n,valid_date_pairs,missing_close_date,invalid_negative_interval,median_days,p90_days,within_15_count,within_15_rate_valid_pairs,within_15_documented_fraction_of_cohort,lt_1_day,days_1_to_lt_2,days_2_to_lt_4,days_4_to_lt_8,days_8_to_15,gt_15_days
+311 requests in repo demand,elapsed,25695,25558,133,4,0.9025752314814814,2.877627314814814,25508,0.9980436653885281,0.9927223195174159,17417,4426,2409,1150,106,50
+311 requests in repo demand,calendar_days,25695,25558,133,4,1.0,3.0,25508,0.9980436653885281,0.9927223195174159,3175,17167,3403,1612,151,50
+"DOT work orders, all sources",elapsed,12892,12883,0,9,1.0,3.0,12880,0.9997671349840875,0.99906919019547,642,9486,1789,868,95,3
+"DOT work orders, all sources",calendar_days,12892,12883,0,9,1.0,3.0,12880,0.9997671349840875,0.99906919019547,642,9486,1789,868,95,3
+"DOT work orders, CTZ",elapsed,5923,5923,0,0,1.0,4.0,5920,0.9994934999155833,0.9994934999155833,464,2897,1624,843,92,3
+"DOT work orders, CTZ",calendar_days,5923,5923,0,0,1.0,4.0,5920,0.9994934999155833,0.9994934999155833,464,2897,1624,843,92,3
