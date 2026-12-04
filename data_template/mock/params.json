@@ -1,0 +1,10 @@
+{
+  "r": 2.0,
+  "r_by_season": {},
+  "alpha": 0.5,
+  "service_days": 15,
+  "train_end": "2024-11-30",
+  "test_start": "2024-12-01",
+  "test_end": "2025-06-30",
+  "is_mock": true
+}
