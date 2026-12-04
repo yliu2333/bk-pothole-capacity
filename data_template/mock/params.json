@@ -1,0 +1,10 @@
+{
+  "r": 2.0,
+  "r_by_year": {},
+  "alpha": 0.5,
+  "service_days": 15,
+  "train_end": "2024-12-23",
+  "test_start": "2024-12-30",
+  "test_end": "2025-12-22",
+  "is_mock": true
+}
