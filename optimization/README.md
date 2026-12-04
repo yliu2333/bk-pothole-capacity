@@ -1,0 +1,23 @@
+# optimization/
+
+Weekly crew-shift allocation across Brooklyn's 18 community districts:
+an integer linear program (SAA of a two-stage stochastic program), re-solved
+every week with the current backlog. Write-up and results: [method.md](method.md).
+
+| File | What it does |
+| --- | --- |
+| `forecast.py` | Placeholder forecast (4-week mean + NB dispersion). Swap in the demand model here. |
+| `model.py` | ILP solver (scipy / HiGHS), greedy check, baselines |
+| `run_backtest.py` | Rolling backtest on the test split; writes `results/` and `allocation.csv` |
+| `make_figures.py` | Report figures into `figures/` |
+
+```bash
+pip install numpy pandas scipy matplotlib
+python run_backtest.py          # exact ILP, about 3 min
+python run_backtest.py --fast   # greedy, same optimum, about 20 s
+python make_figures.py
+```
+
+Key settings live in `CONFIG` at the top of `run_backtest.py`
+(K, capacity levels ρ, minimum-coverage levels α, scenario count).
+When real capacity is ready, run `python run_backtest.py --capacity real`.

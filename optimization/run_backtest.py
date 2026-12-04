@@ -1,0 +1,201 @@
+"""
+Rolling weekly backtest on the test split (2024-12-30 to 2025-12-22).
+
+Each week, for every method:
+  1. observe the open backlog b[d] carried over from earlier weeks
+  2. forecast new demand mu[d] (forecast.py) and draw S scenarios
+  3. set the crew-shift budget N
+  4. allocate crew-shifts x[d]
+  5. new requests arrive (actual data); serve min(b + D, K x); the rest carries over
+
+Metrics over the test period
+  avg_wait_weeks     sum of weekly end-of-week backlog / total demand
+                     (Little's law: average weeks a request waits beyond its arrival week)
+  worst_district_wait   the largest district-level avg_wait_weeks (fairness)
+  final_backlog      open requests at the end of the test period
+
+Outputs
+  results/summary.csv, results/ilp_vs_lp.csv, results/config.json
+  allocation.csv   weekly allocations at the default setting (data contract)
+
+Usage
+  python run_backtest.py                 # exact ILP everywhere (~5 min)
+  python run_backtest.py --fast          # greedy marginal analysis (same optimum, seconds)
+  python run_backtest.py --capacity real # budget from capacity_weekly.csv + params.json
+"""
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from forecast import DISTRICTS, fit_dispersion, predict_mu, sample_scenarios
+from model import (equal_allocation, expected_unmet, greedy_saa, min_coverage,
+                   proportional_allocation, round_largest_remainder, solve_saa)
+
+ROOT = Path(__file__).resolve().parent
+DATA = ROOT.parent / "02_weekly_all_18_districts.csv"
+
+CONFIG = {
+    "K": 5,                  # requests per crew-shift (assumption; sensitivity later)
+    "n_scenarios": 100,
+    "seed": 2026,
+    "rho_grid": [1.0, 1.1, 1.2, 1.4],   # capacity / forecast demand
+    "alpha_grid": [0.0, 0.25, 0.5, 0.75, 1.0],
+    "default_rho": 1.1,
+    "default_alpha": 0.5,
+}
+METHODS = ["ILP (SAA)", "Forecast-proportional", "Last-year share", "Equal"]
+
+
+def load():
+    w = pd.read_csv(DATA, parse_dates=["week"])
+    return w.sort_values(["week", "community_board"]).reset_index(drop=True)
+
+
+def weekly_inputs(w, k, cfg):
+    """Per test week: forecast mu, base scenarios, actual demand, last-year totals."""
+    rng = np.random.default_rng(cfg["seed"])
+    kk = np.array([k[d] for d in DISTRICTS])
+    pivot = w.pivot(index="week", columns="community_board", values="new_requests")[DISTRICTS]
+    items = []
+    for wk, g in w[w["split"] == "test"].groupby("week"):
+        g = g.set_index("community_board").loc[DISTRICTS]
+        mu = predict_mu(g).to_numpy()
+        hist = pivot.loc[(pivot.index < wk) & (pivot.index >= wk - pd.Timedelta(weeks=52))]
+        items.append({
+            "week": wk,
+            "mu": mu,
+            "scen": sample_scenarios(mu, kk, cfg["n_scenarios"], rng),
+            "actual": g["new_requests"].to_numpy(),
+            "last_year": hist.sum().to_numpy(),
+        })
+    return items
+
+
+def make_budget(cfg, rho, real_cap):
+    if real_cap is not None:
+        return lambda it: int(np.floor(real_cap[it["week"]] / cfg["K"]))
+    return lambda it: int(round(rho * it["mu"].sum() / cfg["K"]))
+
+
+def allocate(method, it, backlog, N, alpha, K, solver):
+    if method == "ILP (SAA)":
+        scen = it["scen"] + backlog            # known backlog + uncertain new demand
+        return solver(scen, K, N, alpha)
+    if method == "Forecast-proportional":       # backlog-aware heuristic
+        return proportional_allocation(it["mu"] + backlog, N)
+    if method == "Last-year share":             # static rule
+        return proportional_allocation(it["last_year"], N)
+    if method == "Equal":
+        return equal_allocation(N)
+    raise ValueError(method)
+
+
+def simulate(method, items, budget, alpha, K, solver, keep=None):
+    backlog = np.zeros(len(DISTRICTS))
+    tot_demand = np.zeros(len(DISTRICTS))
+    tot_backlog = np.zeros(len(DISTRICTS))
+    for it in items:
+        N = budget(it)
+        x = allocate(method, it, backlog, N, alpha, K, solver)
+        work = backlog + it["actual"]
+        served = np.minimum(work, K * x)
+        backlog = work - served
+        tot_demand += it["actual"]
+        tot_backlog += backlog
+        if keep is not None:
+            keep.extend({"week": it["week"].date().isoformat(), "community_board": d,
+                         "x": int(v) * K, "method": method}
+                        for d, v in zip(DISTRICTS, x))
+    wait_d = tot_backlog / tot_demand
+    return {
+        "avg_wait_weeks": tot_backlog.sum() / tot_demand.sum(),
+        "worst_district_wait": wait_d.max(),
+        "worst_district": DISTRICTS[int(wait_d.argmax())],
+        "final_backlog": int(backlog.sum()),
+        "demand": int(tot_demand.sum()),
+    }
+
+
+def ilp_vs_lp(items, budget, alpha, K):
+    """Along the ILP trajectory, compare the exact ILP with LP relaxation + rounding."""
+    rows, backlog, greedy_ok = [], np.zeros(len(DISTRICTS)), 0
+    for it in items:
+        N, L = budget(it), min_coverage(budget(it), alpha)
+        scen = it["scen"] + backlog
+        x_ilp = solve_saa(scen, K, N, alpha)
+        x_lp = solve_saa(scen, K, N, alpha, integer=False)
+        x_rnd = round_largest_remainder(x_lp - L, N, floor_min=L)
+        greedy_ok += np.isclose(expected_unmet(greedy_saa(scen, K, N, alpha), scen, K),
+                                expected_unmet(x_ilp, scen, K))
+        rows.append({
+            "week": it["week"].date().isoformat(), "N": N,
+            "lp_fractional_districts": int((np.abs(x_lp - np.round(x_lp)) > 1e-6).sum()),
+            "saa_unmet_lp_bound": expected_unmet(x_lp, scen, K),
+            "saa_unmet_ilp": expected_unmet(x_ilp, scen, K),
+            "saa_unmet_lp_rounded": expected_unmet(x_rnd, scen, K),
+            "districts_changed_by_rounding": int((x_rnd != x_ilp).sum()),
+        })
+        work = backlog + it["actual"]
+        backlog = work - np.minimum(work, K * x_ilp)
+    print(f"greedy check: same objective as ILP in {greedy_ok}/{len(items)} weeks")
+    return pd.DataFrame(rows)
+
+
+def real_capacity():
+    folder = ROOT.parent / "data_template"
+    cap = pd.read_csv(folder / "capacity_weekly.csv", parse_dates=["week"])
+    params = json.loads((folder / "params.json").read_text())
+    if params.get("is_mock", True):
+        raise SystemExit("params.json is still mock; set the real r first")
+    return dict(zip(cap["week"], params["r"] * cap["n_ctz"]))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--capacity", choices=["rho", "real"], default="rho")
+    ap.add_argument("--fast", action="store_true", help="greedy solver (same optimum)")
+    args = ap.parse_args()
+
+    cfg, K = CONFIG, CONFIG["K"]
+    solver = greedy_saa if args.fast else solve_saa
+    w = load()
+    k = fit_dispersion(w[w["split"] == "train"])
+    items = weekly_inputs(w, k, cfg)
+    real_cap = real_capacity() if args.capacity == "real" else None
+    a0, r0 = cfg["default_alpha"], cfg["default_rho"]
+
+    rows, alloc = [], []
+    rhos = [None] if real_cap is not None else cfg["rho_grid"]
+    for rho in rhos:
+        budget = make_budget(cfg, rho, real_cap)
+        for m in METHODS:
+            keep = alloc if rho in (r0, None) else None
+            rows.append({"experiment": "capacity", "rho": rho, "alpha": a0, "method": m,
+                         **simulate(m, items, budget, a0, K, solver, keep)})
+            print(rows[-1]["experiment"], rho, m, round(rows[-1]["avg_wait_weeks"], 3), flush=True)
+    budget = make_budget(cfg, r0, real_cap)
+    for alpha in cfg["alpha_grid"]:
+        rows.append({"experiment": "alpha", "rho": r0, "alpha": alpha, "method": "ILP (SAA)",
+                     **simulate("ILP (SAA)", items, budget, alpha, K, solver)})
+
+    out = ROOT / "results"
+    out.mkdir(exist_ok=True)
+    summary = pd.DataFrame(rows)
+    summary.to_csv(out / "summary.csv", index=False)
+    pd.DataFrame(alloc).to_csv(ROOT / "allocation.csv", index=False)
+    lp = ilp_vs_lp(items, budget, a0, K)
+    lp.to_csv(out / "ilp_vs_lp.csv", index=False)
+    (out / "config.json").write_text(json.dumps(
+        {**cfg, "capacity_mode": args.capacity, "solver": "greedy" if args.fast else "ilp",
+         "dispersion_k": k}, indent=2))
+
+    pd.set_option("display.width", 160)
+    print(summary.round(3).to_string(index=False))
+    print(lp.drop(columns=["week"]).describe().loc[["mean", "min", "max"]].round(2).to_string())
+
+
+if __name__ == "__main__":
+    main()
