@@ -8,16 +8,15 @@ every week with the current backlog. Write-up and results: [method.md](method.md
 | --- | --- |
 | `forecast.py` | Placeholder forecast (4-week mean + NB dispersion). Swap in the demand model here. |
 | `model.py` | ILP solver (scipy / HiGHS), greedy check, baselines |
-| `run_backtest.py` | Rolling backtest on the test split; writes `results/` and `allocation.csv` |
+| `run_backtest.py` | Rolling backtest on the test split; capacity from DOT work orders (`dot_311_alignment/`); writes `results/` and `allocation.csv` |
 | `make_figures.py` | Report figures into `figures/` |
 
 ```bash
 pip install numpy pandas scipy matplotlib
-python run_backtest.py          # exact ILP, about 4 min
+python run_backtest.py          # exact ILP, about 5 min
 python run_backtest.py --fast   # greedy, same optimum, about 20 s
 python make_figures.py
 ```
 
 Key settings live in `CONFIG` at the top of `run_backtest.py`
-(unit size K and its test grid, capacity levels ρ, minimum-coverage levels α, scenario count).
-When real capacity is ready, run `python run_backtest.py --capacity real`.
+(unit size K and its test grid, capacity scenarios, minimum-coverage levels α, scenario count).
