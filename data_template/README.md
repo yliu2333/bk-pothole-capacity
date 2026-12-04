@@ -26,7 +26,12 @@ Also carries features: `year`, `month`, `week_of_year`, `sin_week`, `cos_week`,
 `lag_1w`, `lag_2w`, `lag_4w`, `past_4w_mean`, `split`.
 One row per (week, district): 18 rows per week.
 
-### `capacity_weekly.csv` — owner: capacity
+### Capacity — `dot_311_alignment/01_weekly_311_DOT_aligned.csv` (done)
+Column `dot_workorders_closed`: DOT work orders closed per district per week (all sources;
+no CTZ / YRD split). The optimization uses this file directly and computes r on the train
+weeks (r ≈ 2.06), so `capacity_weekly.csv` below is not needed for the real data.
+
+### `capacity_weekly.csv` — mock only
 | Column | Type | Meaning |
 | --- | --- | --- |
 | `week` | date | Monday of the week |

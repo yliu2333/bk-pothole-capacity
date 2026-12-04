@@ -7,11 +7,22 @@ All numbers come from `results/summary.csv` and `results/ilp_vs_lp.csv`.
 
 Each week *t*, DOT's Brooklyn repair capacity is split across the 18 community
 districts. Capacity is allocated in discrete units of *K* 311 requests (a crew-day
-equivalent), so the week has N = capacity / K units. Total capacity comes from DOT
-work orders; K cannot be observed because crew-level data are not public, so it is
-a modeling parameter (default 5, tested from 1 to 20). Unresolved requests carry over
-as backlog *b*<sub>d</sub>, which is known at decision time; new demand
-*D*<sub>d</sub> is uncertain.
+equivalent), so the week has N = capacity / K units. K cannot be observed because
+crew-level data are not public, so it is a modeling parameter (default 5, tested
+from 1 to 20). Unresolved requests carry over as backlog *b*<sub>d</sub>, which is
+known at decision time; new demand *D*<sub>d</sub> is uncertain.
+
+**Capacity from data.** Weekly capacity is taken from DOT's closed pothole work
+orders in Brooklyn (`dot_311_alignment/01_weekly_311_DOT_aligned.csv`), converted
+to request units with r = 2.06 311 requests per closed work order, estimated on the
+training weeks (r is stable by year: 2.04, 2.07, 1.91):
+
+```
+capacity_t = scale × r × (work orders closed in Brooklyn in week t)
+```
+
+Closed work orders measure realized throughput, not maximum capacity, so we use
+three scenarios: scale = 1.0 (low), 1.2 (medium, default) and 1.4 (high).
 
 We solve an **integer linear program (ILP)** that is the Sample Average Approximation
 (SAA) of a two-stage stochastic program. *S* = 100 demand scenarios are drawn from the
@@ -32,7 +43,7 @@ Size: 18 integer and 1,800 continuous variables; HiGHS solves it in under 1 seco
 
 - **Discrete decisions.** Repair work is dispatched in whole crews and whole days,
   so the allocation is naturally integer. The ILP solves it exactly for any unit
-  size K. At K = 5 the LP relaxation is fractional in 12.8 of 18 districts on average,
+  size K. At K = 5 the LP relaxation is fractional in 13.7 of 18 districts on average,
   so an LP would need a separate rounding step.
 - **Exact and checkable.** The objective is separable and convex in each x_d, so a
   greedy marginal-allocation algorithm reaches the same optimum. It matched the ILP
@@ -50,66 +61,76 @@ Size: 18 integer and 1,800 continuous variables; HiGHS solves it in under 1 seco
 | --- | --- | --- |
 | Equal | N/18 per district | No |
 | Last-year share | Proportional to each district's requests over the previous 52 weeks | No |
+| DOT historical | Proportional to the work orders DOT actually closed in each district that week | No |
 | Forecast-proportional | Proportional to forecast + backlog | Yes |
 | ILP (SAA) | Model above | Yes |
 
 ## Preliminary results
 
 Backtest on the 52 test weeks (2024-12-30 to 2025-12-22, 8,430 requests), K = 5,
-capacity N = ρ × forecast demand / K. Metric: average wait beyond the arrival week
-(end-of-week backlog summed over weeks ÷ total demand, by Little's law).
+α = 0.5. Metric: average wait beyond the arrival week (end-of-week backlog summed
+over weeks ÷ total demand, by Little's law).
 
-At ρ = 1.1, α = 0.5:
+Medium capacity scenario (1.2 × observed throughput):
 
 | Method | Avg wait (days) | Worst district wait (days) | Backlog at end |
 | --- | --- | --- | --- |
-| ILP (SAA) | 3.0 | 4.5 | 57 |
-| Forecast-proportional | 3.0 | 4.5 | 61 |
-| Last-year share | 9.6 | 36.2 | 283 |
-| Equal | 27.2 | 90.7 | 1,029 |
+| ILP (SAA) | 1.7 | 2.6 | 57 |
+| Forecast-proportional | 1.7 | 2.9 | 51 |
+| DOT historical | 3.6 | 24.3 (CD 05) | 65 |
+| Last-year share | 4.6 | 28.0 (CD 08) | 101 |
+| Equal | 20.1 | 79.6 (CD 18) | 651 |
 
-![Capacity sweep](figures/fig_capacity_sweep.png)
+![Capacity scenarios](figures/fig_capacity_sweep.png)
 
 ![Minimum coverage](figures/fig_alpha_tradeoff.png)
 
 Findings so far:
 
-1. **Using the current backlog matters most.** At ρ = 1.1 both backlog-aware
-   methods cut average wait about 3× vs. last-year share and 9× vs. equal
-   allocation. The gap narrows as capacity grows (1.8× vs. last-year share at ρ = 1.4)
-   but never closes.
-2. **The ILP is on par with a well-designed heuristic on average**, and does
-   slightly better for the worst district when capacity is tight (ρ = 1.2:
-   3.1 vs. 3.7 days). Its main value is guaranteed optimality under explicit
-   constraints, not a large average gain.
-3. **Minimum coverage should be moderate.** α = 0.5 gives the lowest worst-district
-   wait (4.5 days). Forcing equal shares (α = 1) roughly doubles everyone's wait,
-   because capacity goes where requests are not.
-4. **Integrality costs little here.** The LP bound is within about 2% of the ILP
-   objective, and LP-plus-rounding changes 1.3 districts per week on average.
-5. **The conclusions do not depend on K.** The ranking of methods is the same for
-   every unit size tested. Results barely change for K ≤ 5; coarser units (K ≥ 10)
-   raise waits for every method because capacity cannot be split finely enough.
+1. **Using the current backlog matters most.** At medium capacity the two
+   backlog-aware methods halve average wait relative to DOT's historical split and
+   cut the worst district's wait from about 24 days to under 3. The gap narrows as
+   capacity grows but holds in all three scenarios.
+2. **DOT's historical split leaves some districts behind.** Allocating in proportion
+   to where DOT actually closed work orders gives Community District 05 an average
+   wait of 24 days in our simulation, while the borough-wide average is under 4.
+3. **The ILP is on par with a well-designed heuristic on average**, and does better
+   for the worst district (2.6 vs. 2.9 days at medium capacity; 1.6 vs. 2.1 at high).
+   Its main value is guaranteed optimality under explicit constraints, not a large
+   average gain.
+4. **Minimum coverage should be moderate.** α = 0.5 gives the lowest worst-district
+   wait (2.6 days). Forcing equal shares (α = 1) raises the worst district's wait to
+   4.5 days and the average from 1.7 to 2.0, because capacity goes where requests are not.
+5. **Integrality costs little here.** The LP bound is within about 2.5% of the ILP
+   objective, and LP-plus-rounding changes 1.6 districts per week on average.
+6. **The conclusions do not depend on K.** The backlog-aware methods beat every
+   baseline at every unit size tested. Results barely change for K ≤ 5; coarser units
+   (K ≥ 10) raise waits for every method because capacity cannot be split finely enough.
 
-Average wait (days) by unit size K, at ρ = 1.1 and α = 0.5:
+Average wait (days) by unit size K, medium capacity, α = 0.5:
 
-| K | ILP (SAA) | Forecast-proportional | Last-year share | Equal |
-| --- | --- | --- | --- | --- |
-| 1 | 2.9 | 2.8 | 8.7 | 26.6 |
-| 2 | 2.8 | 2.8 | 8.8 | 26.5 |
-| 5 | 3.0 | 3.0 | 9.6 | 27.2 |
-| 10 | 3.6 | 3.8 | 12.0 | 28.5 |
-| 20 | 5.7 | 5.8 | 50.3 | 77.9 |
+| K | ILP (SAA) | Forecast-proportional | DOT historical | Last-year share | Equal |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 1.5 | 1.6 | 3.5 | 3.9 | 19.5 |
+| 2 | 1.6 | 1.6 | 3.5 | 3.7 | 19.4 |
+| 5 | 1.7 | 1.7 | 3.6 | 4.6 | 20.1 |
+| 10 | 2.1 | 2.1 | 5.0 | 5.0 | 19.2 |
+| 20 | 3.7 | 3.9 | 9.4 | 30.4 | 57.7 |
+
+A second experiment sets capacity to ρ × forecast demand instead of observed
+throughput (ρ = 1.0 to 1.4); the ranking of methods is the same
+(`experiment = forecast_rho` in `results/summary.csv`).
 
 ## Limitations and next steps
 
-- **Capacity level ρ is still assumed.** Real capacity will come from DOT work
-  orders (`capacity_weekly.csv` × r). Run `python run_backtest.py --capacity real`
-  once `params.json` holds the real r. K stays a parameter; see the table above.
-- **The real system looks over-provisioned.** 99.8% of repaired requests close within
-  15 days (median 0.9 days), which matches the high-ρ end of our sweep, where all
-  backlog-aware methods converge. The model should matter most in surge weeks
-  (e.g. March 2026, 3,839 requests), so we plan a stress test on surge scenarios.
+- **Throughput is not capacity.** Closed work orders show what DOT did, not what it
+  could do, hence the three scenarios. The "DOT historical" baseline also includes
+  work that crews found themselves, so it approximates DOT's split rather than
+  reproducing its dispatch rule.
+- **Simulated waits are not observed waits.** In the data 99.8% of repaired requests
+  close within 15 days (median 0.9 days); the backtest compares allocation rules
+  under the same capacity, not DOT's actual performance.
+- **K is a parameter.** See the table above.
 - **Placeholder forecast.** μ is the 4-week moving average; it will be replaced by
   the Poisson / NB GLM from the demand module without changing the optimizer.
 - **Myopic.** Each week ignores its effect on future weeks; a multi-week horizon or

@@ -11,8 +11,9 @@ OUT = ROOT / "figures"
 STYLE = {
     "ILP (SAA)":             ("#257de0", "o"),
     "Forecast-proportional": ("#f47230", "s"),
-    "Last-year share":       ("#00b894", "^"),
-    "Equal":                 ("#f2a600", "D"),
+    "DOT historical":        ("#00b894", "^"),
+    "Last-year share":       ("#f2a600", "v"),
+    "Equal":                 ("#ee7fac", "D"),
 }
 TEXT, MUTED, GRID = "#1f1f1f", "#6b6b6b", "#e6e6e6"
 
@@ -26,29 +27,33 @@ plt.rcParams.update({
 
 
 def fig_capacity(s):
-    d = s[s["experiment"] == "capacity"].copy()
+    d = s[s["experiment"] == "throughput"].copy()
+    d["scale"] = d["setting"].astype(float)
     d["wait_days"] = d["avg_wait_weeks"] * 7
-    fig, ax = plt.subplots(figsize=(6.4, 3.8))
-    offsets = {"ILP (SAA)": 1.12, "Forecast-proportional": 0.88}
+    fig, ax = plt.subplots(figsize=(6.6, 3.9))
+    offsets = {"ILP (SAA)": 0.86, "Forecast-proportional": 1.16,
+               "DOT historical": 1.14, "Last-year share": 0.88}
     for m, (c, mk) in STYLE.items():
-        g = d[d["method"] == m].sort_values("rho")
-        ax.plot(g["rho"], g["wait_days"], color=c, lw=2, marker=mk, ms=6,
+        g = d[d["method"] == m].sort_values("scale")
+        ax.plot(g["scale"], g["wait_days"], color=c, lw=2, marker=mk, ms=6,
                 markeredgecolor="white", markeredgewidth=1.5, label=m)
         last = g.iloc[-1]
-        ax.annotate(m, (last["rho"], last["wait_days"] * offsets.get(m, 1.0)),
+        ax.annotate(m, (last["scale"], last["wait_days"] * offsets.get(m, 1.0)),
                     xytext=(8, 0), textcoords="offset points", va="center",
                     color=TEXT, fontsize=9)
     ax.set_yscale("log")
-    ax.set_yticks([1, 2, 5, 10, 20, 40])
+    ax.set_yticks([0.5, 1, 2, 5, 10, 20, 40])
     ax.get_yaxis().set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:g}"))
     ax.minorticks_off()
-    ax.set_xticks(sorted(d["rho"].unique()))
-    ax.set_xlim(0.97, 1.62)
-    ax.set_xlabel("Capacity / forecast demand (ρ)")
+    ax.set_xticks(sorted(d["scale"].unique()))
+    ax.set_xticklabels([f"{v:g}×" for v in sorted(d["scale"].unique())])
+    ax.set_xlim(0.96, 1.66)
+    ax.set_ylim(0.6, 45)
+    ax.set_xlabel("Weekly capacity (multiple of DOT's observed repair throughput)")
     ax.set_ylabel("Average wait beyond arrival week (days, log)")
-    ax.set_title("Backlog-aware allocation waits less than static rules at every capacity level",
-                 loc="left", color=TEXT, fontsize=11)
-    ax.legend(frameon=False, fontsize=8, loc="upper right")
+    ax.set_title("Backlog-aware allocation beats DOT's historical split at every capacity level",
+                 loc="left", color=TEXT, fontsize=10)
+    ax.legend(frameon=False, fontsize=8, loc="upper right", ncol=2)
     fig.savefig(OUT / "fig_capacity_sweep.png")
     plt.close(fig)
 

@@ -9,6 +9,12 @@
   ],
   "n_scenarios": 100,
   "seed": 2026,
+  "scale_grid": [
+    1.0,
+    1.2,
+    1.4
+  ],
+  "default_scale": 1.2,
   "rho_grid": [
     1.0,
     1.1,
@@ -22,9 +28,8 @@
     0.75,
     1.0
   ],
-  "default_rho": 1.1,
   "default_alpha": 0.5,
-  "capacity_mode": "rho",
+  "r_requests_per_workorder": 2.058788456952063,
   "solver": "ilp",
   "dispersion_k": {
     "01 BROOKLYN": 5.886247463603402,
