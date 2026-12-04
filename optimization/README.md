@@ -6,7 +6,7 @@ every week with the current backlog. Write-up and results: [method.md](method.md
 
 | File | What it does |
 | --- | --- |
-| `forecast.py` | Placeholder forecast (4-week mean + NB dispersion). Swap in the demand model here. |
+| `forecast.py` | Demand forecast: GLM predictions (`inputs/glm_forecast_mu.csv`) or 4-week mean; NB dispersion |
 | `model.py` | ILP solver (scipy / HiGHS), greedy check, baselines |
 | `run_backtest.py` | Rolling backtest on the test split; capacity from DOT work orders (`dot_311_alignment/`); writes `results/` and `allocation.csv` |
 | `make_figures.py` | Report figures into `figures/` |
@@ -14,7 +14,7 @@ every week with the current backlog. Write-up and results: [method.md](method.md
 
 ```bash
 pip install numpy pandas scipy matplotlib
-python run_backtest.py          # exact ILP, about 5 min
+python run_backtest.py          # exact ILP, about 5–7 min
 python run_backtest.py --fast   # greedy, same optimum, about 20 s
 python make_figures.py
 ```

@@ -3,7 +3,7 @@ Rolling weekly backtest on the test split (2024-12-30 to 2025-12-22).
 
 Each week, for every method:
   1. observe the open backlog b[d] carried over from earlier weeks
-  2. forecast new demand mu[d] (forecast.py) and draw S scenarios
+  2. forecast new demand mu[d] (forecast.py; GLM by default) and draw S scenarios
   3. set the number of allocation units N = capacity / K
   4. allocate units x[d]
   5. new requests arrive (actual data); serve min(b + D, K x); the rest carries over
@@ -35,7 +35,7 @@ Outputs
   allocation.csv   weekly allocations at the default setting (data contract)
 
 Usage
-  python run_backtest.py          # exact ILP everywhere (~6 min)
+  python run_backtest.py          # exact ILP everywhere (~7 min)
   python run_backtest.py --fast   # greedy marginal analysis (same optimum, ~30 s)
 """
 import argparse
@@ -56,6 +56,7 @@ DOT = ROOT.parent / "dot_311_alignment" / "01_weekly_311_DOT_aligned.csv"
 CONFIG = {
     "K": 5,                              # requests per allocation unit (assumed; not observable)
     "K_grid": [1, 2, 5, 10, 20],         # sensitivity test for K
+    "forecast": "glm",                   # "glm" (demand model) or "ma4" (4-week average)
     "n_scenarios": 100,
     "seed": 2026,
     "scale_grid": [1.0, 1.2, 1.4],       # capacity = scale * historical throughput
@@ -91,7 +92,7 @@ def weekly_inputs(w, k, cfg):
     items = []
     for wk, g in w[w["split"] == "test"].groupby("week"):
         g = g.set_index("community_board").loc[DISTRICTS]
-        mu = predict_mu(g).to_numpy()
+        mu = predict_mu(g.reset_index(), cfg["forecast"]).to_numpy()
         hist = pivot.loc[(pivot.index < wk) & (pivot.index >= wk - pd.Timedelta(weeks=52))]
         items.append({
             "week": wk,
@@ -194,10 +195,11 @@ def main():
 
     rows, alloc = [], []
 
-    def run(exp, budget, k_unit, alpha, methods, setting, keep=None):
+    def run(exp, budget, k_unit, alpha, methods, setting, keep=None, its=None):
         for m in methods:
             rows.append({"experiment": exp, "setting": setting, "K": k_unit, "alpha": alpha,
-                         "method": m, **simulate(m, items, budget, alpha, k_unit, solver, keep)})
+                         "method": m, **simulate(m, its or items, budget, alpha, k_unit,
+                                                 solver, keep)})
             print(exp, setting, m, round(rows[-1]["avg_wait_weeks"] * 7, 2), "days", flush=True)
 
     # 1. main: capacity from DOT throughput
@@ -214,6 +216,10 @@ def main():
     # 4. unit size K
     for k_unit in cfg["K_grid"]:
         run("K", budget_from_throughput(k_unit, s0, r), k_unit, a0, METHODS, s0)
+    # 5. forecast source: demand model (GLM) vs 4-week average
+    for src in ["glm", "ma4"]:
+        its = items if src == cfg["forecast"] else weekly_inputs(w, k, {**cfg, "forecast": src})
+        run("forecast", base, K, a0, ["ILP (SAA)", "Forecast-proportional"], src, its=its)
 
     out = ROOT / "results"
     out.mkdir(exist_ok=True)
