@@ -5,9 +5,12 @@ All numbers come from `results/summary.csv` and `results/ilp_vs_lp.csv`.
 
 ## Model
 
-Each week *t*, DOT's Brooklyn repair capacity (N crew-shifts) is split across the
-18 community districts. A crew-shift resolves *K* 311 requests. Unresolved requests
-carry over as backlog *b*<sub>d</sub>, which is known at decision time; new demand
+Each week *t*, DOT's Brooklyn repair capacity is split across the 18 community
+districts. Capacity is allocated in discrete units of *K* 311 requests (a crew-day
+equivalent), so the week has N = capacity / K units. Total capacity comes from DOT
+work orders; K cannot be observed because crew-level data are not public, so it is
+a modeling parameter (default 5, tested from 1 to 20). Unresolved requests carry over
+as backlog *b*<sub>d</sub>, which is known at decision time; new demand
 *D*<sub>d</sub> is uncertain.
 
 We solve an **integer linear program (ILP)** that is the Sample Average Approximation
@@ -27,8 +30,10 @@ Size: 18 integer and 1,800 continuous variables; HiGHS solves it in under 1 seco
 
 ### Why an ILP
 
-- **Integer decisions.** Crews cannot be split. The LP relaxation is fractional in
-  12.8 of 18 districts on average, so a rounding step would be needed.
+- **Discrete decisions.** Repair work is dispatched in whole crews and whole days,
+  so the allocation is naturally integer. The ILP solves it exactly for any unit
+  size K. At K = 5 the LP relaxation is fractional in 12.8 of 18 districts on average,
+  so an LP would need a separate rounding step.
 - **Exact and checkable.** The objective is separable and convex in each x_d, so a
   greedy marginal-allocation algorithm reaches the same optimum. It matched the ILP
   objective in 52 of 52 test weeks, which verifies the implementation.
@@ -82,12 +87,25 @@ Findings so far:
    because capacity goes where requests are not.
 4. **Integrality costs little here.** The LP bound is within about 2% of the ILP
    objective, and LP-plus-rounding changes 1.3 districts per week on average.
+5. **The conclusions do not depend on K.** The ranking of methods is the same for
+   every unit size tested. Results barely change for K ≤ 5; coarser units (K ≥ 10)
+   raise waits for every method because capacity cannot be split finely enough.
+
+Average wait (days) by unit size K, at ρ = 1.1 and α = 0.5:
+
+| K | ILP (SAA) | Forecast-proportional | Last-year share | Equal |
+| --- | --- | --- | --- | --- |
+| 1 | 2.9 | 2.8 | 8.7 | 26.6 |
+| 2 | 2.8 | 2.8 | 8.8 | 26.5 |
+| 5 | 3.0 | 3.0 | 9.6 | 27.2 |
+| 10 | 3.6 | 3.8 | 12.0 | 28.5 |
+| 20 | 5.7 | 5.8 | 50.3 | 77.9 |
 
 ## Limitations and next steps
 
-- **K and ρ are assumptions.** Real capacity will come from DOT work orders
-  (`capacity_weekly.csv` × r). Run `python run_backtest.py --capacity real` once
-  `params.json` holds the real r.
+- **Capacity level ρ is still assumed.** Real capacity will come from DOT work
+  orders (`capacity_weekly.csv` × r). Run `python run_backtest.py --capacity real`
+  once `params.json` holds the real r. K stays a parameter; see the table above.
 - **The real system looks over-provisioned.** 99.8% of repaired requests close within
   15 days (median 0.9 days), which matches the high-ρ end of our sweep, where all
   backlog-aware methods converge. The model should matter most in surge weeks

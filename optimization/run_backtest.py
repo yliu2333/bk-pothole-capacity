@@ -19,7 +19,7 @@ Outputs
   allocation.csv   weekly allocations at the default setting (data contract)
 
 Usage
-  python run_backtest.py                 # exact ILP everywhere (~5 min)
+  python run_backtest.py                 # exact ILP everywhere (~6 min)
   python run_backtest.py --fast          # greedy marginal analysis (same optimum, seconds)
   python run_backtest.py --capacity real # budget from capacity_weekly.csv + params.json
 """
@@ -38,7 +38,8 @@ ROOT = Path(__file__).resolve().parent
 DATA = ROOT.parent / "02_weekly_all_18_districts.csv"
 
 CONFIG = {
-    "K": 5,                  # requests per crew-shift (assumption; sensitivity later)
+    "K": 5,                  # requests per allocation unit (assumed; not observable)
+    "K_grid": [1, 2, 5, 10, 20],        # sensitivity test for K
     "n_scenarios": 100,
     "seed": 2026,
     "rho_grid": [1.0, 1.1, 1.2, 1.4],   # capacity / forecast demand
@@ -74,10 +75,11 @@ def weekly_inputs(w, k, cfg):
     return items
 
 
-def make_budget(cfg, rho, real_cap):
+def make_budget(K, rho, real_cap):
+    """Number of allocation units N = capacity (requests) / K."""
     if real_cap is not None:
-        return lambda it: int(np.floor(real_cap[it["week"]] / cfg["K"]))
-    return lambda it: int(round(rho * it["mu"].sum() / cfg["K"]))
+        return lambda it: int(np.floor(real_cap[it["week"]] / K))
+    return lambda it: int(round(rho * it["mu"].sum() / K))
 
 
 def allocate(method, it, backlog, N, alpha, K, solver):
@@ -170,16 +172,22 @@ def main():
     rows, alloc = [], []
     rhos = [None] if real_cap is not None else cfg["rho_grid"]
     for rho in rhos:
-        budget = make_budget(cfg, rho, real_cap)
+        budget = make_budget(K, rho, real_cap)
         for m in METHODS:
             keep = alloc if rho in (r0, None) else None
-            rows.append({"experiment": "capacity", "rho": rho, "alpha": a0, "method": m,
+            rows.append({"experiment": "capacity", "K": K, "rho": rho, "alpha": a0, "method": m,
                          **simulate(m, items, budget, a0, K, solver, keep)})
             print(rows[-1]["experiment"], rho, m, round(rows[-1]["avg_wait_weeks"], 3), flush=True)
-    budget = make_budget(cfg, r0, real_cap)
+    budget = make_budget(K, r0, real_cap)
     for alpha in cfg["alpha_grid"]:
-        rows.append({"experiment": "alpha", "rho": r0, "alpha": alpha, "method": "ILP (SAA)",
+        rows.append({"experiment": "alpha", "K": K, "rho": r0, "alpha": alpha, "method": "ILP (SAA)",
                      **simulate("ILP (SAA)", items, budget, alpha, K, solver)})
+    for k_unit in cfg["K_grid"]:
+        b = make_budget(k_unit, r0, real_cap)
+        for m in METHODS:
+            rows.append({"experiment": "K", "K": k_unit, "rho": r0, "alpha": a0, "method": m,
+                         **simulate(m, items, b, a0, k_unit, solver)})
+        print("K", k_unit, "done", flush=True)
 
     out = ROOT / "results"
     out.mkdir(exist_ok=True)

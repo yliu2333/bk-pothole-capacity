@@ -13,11 +13,11 @@ every week with the current backlog. Write-up and results: [method.md](method.md
 
 ```bash
 pip install numpy pandas scipy matplotlib
-python run_backtest.py          # exact ILP, about 3 min
+python run_backtest.py          # exact ILP, about 4 min
 python run_backtest.py --fast   # greedy, same optimum, about 20 s
 python make_figures.py
 ```
 
 Key settings live in `CONFIG` at the top of `run_backtest.py`
-(K, capacity levels ρ, minimum-coverage levels α, scenario count).
+(unit size K and its test grid, capacity levels ρ, minimum-coverage levels α, scenario count).
 When real capacity is ready, run `python run_backtest.py --capacity real`.
