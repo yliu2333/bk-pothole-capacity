@@ -3,7 +3,7 @@
 All modules read and write these files. Mock and real data use the same
 columns, so code written against mock data runs on real data unchanged.
 
-The demand side follows the cleaned 311 files already in the repo root
+The demand side follows the cleaned 311 files in `311_cleaned/`
 (`01_filtered_request_details.csv`, `02_weekly_all_18_districts.csv`).
 Their naming is the standard; new files use the same names.
 
@@ -20,7 +20,7 @@ Their naming is the standard; new files use the same names.
 
 ## Files
 
-### Demand — `02_weekly_all_18_districts.csv` (repo root, done)
+### Demand — `311_cleaned/02_weekly_all_18_districts.csv` (done)
 Key columns: `week`, `community_board`, `new_requests`.
 Also carries features: `year`, `month`, `week_of_year`, `sin_week`, `cos_week`,
 `lag_1w`, `lag_2w`, `lag_4w`, `past_4w_mean`, `split`.
@@ -64,7 +64,7 @@ Capacity in request units: `C_t = r * n_ctz`.
 pip install pandas numpy
 python make_mock_data.py      # writes mock/ (demand file named demand_weekly.csv)
 python validate.py mock/      # check mock data
-python validate.py ..         # check the real files in the repo root
+python validate.py ../311_cleaned   # check the real 311 files
 ```
 
 If a file fails `validate.py`, fix the data, not the contract. Changing the

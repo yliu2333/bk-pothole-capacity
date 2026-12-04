@@ -50,7 +50,7 @@ from model import (equal_allocation, expected_unmet, greedy_saa, min_coverage,
                    proportional_allocation, round_largest_remainder, solve_saa)
 
 ROOT = Path(__file__).resolve().parent
-DATA = ROOT.parent / "02_weekly_all_18_districts.csv"
+DATA = ROOT.parent / "311_cleaned" / "02_weekly_all_18_districts.csv"
 DOT = ROOT.parent / "dot_311_alignment" / "01_weekly_311_DOT_aligned.csv"
 
 CONFIG = {

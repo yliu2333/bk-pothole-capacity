@@ -6,7 +6,7 @@ The optimizer only needs two things per (week, district):
     k   - Negative Binomial dispersion (variance = mu + mu^2 / k)
 
 Until the demand model (Poisson / NB GLM) is ready, mu = past_4w_mean from
-02_weekly_all_18_districts.csv, and k is estimated per district on the train
+311_cleaned/02_weekly_all_18_districts.csv, and k is estimated per district on the train
 split. To plug in the real model, replace `predict_mu` and `fit_dispersion`;
 nothing else needs to change.
 """
