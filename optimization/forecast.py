@@ -1,24 +1,45 @@
 """
-Placeholder demand forecaster for the optimization module.
+Demand forecast used by the optimization module.
 
 The optimizer only needs two things per (week, district):
     mu  - expected number of 311 requests
     k   - Negative Binomial dispersion (variance = mu + mu^2 / k)
 
-Until the demand model (Poisson / NB GLM) is ready, mu = past_4w_mean from
-311_cleaned/02_weekly_all_18_districts.csv, and k is estimated per district on the train
-split. To plug in the real model, replace `predict_mu` and `fit_dispersion`;
-nothing else needs to change.
+Two forecast sources:
+    "glm"  the demand model's predictions for the test weeks
+           (inputs/glm_forecast_mu.csv: week, community_board, mu)
+    "ma4"  4-week moving average (past_4w_mean), the earlier placeholder
+
+k is estimated per district on the train split from the 4-week-average residuals,
+because the GLM file only covers the test weeks.
 """
+from functools import lru_cache
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
 DISTRICTS = [f"{i:02d} BROOKLYN" for i in range(1, 19)]
+GLM_PATH = Path(__file__).resolve().parent / "inputs" / "glm_forecast_mu.csv"
 
 
-def predict_mu(df: pd.DataFrame) -> pd.Series:
-    """Expected demand for each row. Uses only past weeks (no leakage)."""
-    return df["past_4w_mean"].clip(lower=0.5)
+@lru_cache(maxsize=1)
+def _glm_table() -> pd.Series:
+    g = pd.read_csv(GLM_PATH, parse_dates=["week"])
+    return g.set_index(["week", "community_board"])["mu"]
+
+
+def predict_mu(df: pd.DataFrame, source: str = "ma4") -> pd.Series:
+    """Expected demand for each row of df (needs week and community_board)."""
+    if source == "ma4":
+        return df["past_4w_mean"].clip(lower=0.5)
+    if source == "glm":
+        keys = pd.MultiIndex.from_arrays([pd.to_datetime(df["week"]), df["community_board"]])
+        mu = _glm_table().reindex(keys)
+        if mu.isna().any():
+            raise ValueError("GLM forecast missing for some week x district")
+        return pd.Series(mu.to_numpy(), index=df.index).clip(lower=0.5)
+    raise ValueError(source)
 
 
 def fit_dispersion(train: pd.DataFrame) -> dict[str, float]:

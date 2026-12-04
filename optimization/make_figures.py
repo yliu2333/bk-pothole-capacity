@@ -31,8 +31,12 @@ def fig_capacity(s):
     d["scale"] = d["setting"].astype(float)
     d["wait_days"] = d["avg_wait_weeks"] * 7
     fig, ax = plt.subplots(figsize=(6.6, 3.9))
-    offsets = {"ILP (SAA)": 0.86, "Forecast-proportional": 1.16,
-               "DOT historical": 1.14, "Last-year share": 0.88}
+    # nudge labels of line pairs that end close together: higher one up, lower one down
+    end = d[d["scale"] == d["scale"].max()].set_index("method")["wait_days"]
+    offsets = {}
+    for a_, b_ in [("ILP (SAA)", "Forecast-proportional"), ("DOT historical", "Last-year share")]:
+        hi, lo = (a_, b_) if end[a_] >= end[b_] else (b_, a_)
+        offsets[hi], offsets[lo] = 1.15, 0.87
     for m, (c, mk) in STYLE.items():
         g = d[d["method"] == m].sort_values("scale")
         ax.plot(g["scale"], g["wait_days"], color=c, lw=2, marker=mk, ms=6,
@@ -70,8 +74,8 @@ def fig_alpha(s):
                     textcoords="offset points", va="center", color=TEXT, fontsize=9)
     best = d.loc[d["worst_district_wait"].idxmin()]
     ax.annotate(f"α = {best['alpha']:g}: lowest worst-district wait",
-                (best["alpha"], best["worst_district_wait"] * 7), xytext=(12, 40),
-                textcoords="offset points", ha="left", va="bottom", color=MUTED, fontsize=8,
+                (best["alpha"], best["worst_district_wait"] * 7), xytext=(-18, 40),
+                textcoords="offset points", ha="right", va="bottom", color=MUTED, fontsize=8,
                 arrowprops={"arrowstyle": "-", "color": MUTED, "lw": 0.8})
     ax.set_xticks(d["alpha"])
     ax.set_xlim(-0.05, 1.3)
