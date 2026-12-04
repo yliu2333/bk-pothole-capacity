@@ -94,10 +94,12 @@ Findings so far:
 2. **DOT's historical split leaves some districts behind.** Allocating in proportion
    to where DOT actually closed work orders gives Community District 05 an average
    wait of 24 days in our simulation, while the borough-wide average is under 4.
-3. **The ILP is on par with a well-designed heuristic on average**, and does better
-   for the worst district (2.6 vs. 2.9 days at medium capacity; 1.6 vs. 2.1 at high).
-   Its main value is guaranteed optimality under explicit constraints, not a large
-   average gain.
+3. **The ILP performs on par with a well-designed heuristic.** Average waits of the
+   ILP and the forecast-proportional rule are within 0.1 days in every scenario. The
+   ILP's lower worst-district wait under the main capacity definition (2.6 vs. 2.9 days)
+   reverses when capacity is built from citizen-reported work orders only (9.6 vs.
+   6.5 days), so we do not claim it. The ILP's value is guaranteed optimality under
+   explicit constraints, and a benchmark showing that the simple rule is near-optimal.
 4. **Minimum coverage should be moderate.** α = 0.5 gives the lowest worst-district
    wait (2.6 days). Forcing equal shares (α = 1) raises the worst district's wait to
    4.5 days and the average from 1.7 to 2.0, because capacity goes where requests are not.
@@ -123,6 +125,12 @@ throughput (ρ = 1.0 to 1.4); the ranking of methods is the same
 
 ## Limitations and next steps
 
+- **Capacity definition.** Main results use all closed work orders (12,806 matched to
+  a district, 99.4% of the total). Building capacity from citizen-reported (CTZ) work
+  orders only, 46% of the total (r = 4.32), raises waits for every method but keeps
+  the ranking: backlog-aware methods (5.2–5.3 days) beat DOT's historical split
+  (8.2), last-year share (8.4) and equal allocation (23.8). See `robustness_ctz.py`
+  and `results/robustness_ctz.csv`.
 - **Throughput is not capacity.** Closed work orders show what DOT did, not what it
   could do, hence the three scenarios. The "DOT historical" baseline also includes
   work that crews found themselves, so it approximates DOT's split rather than
