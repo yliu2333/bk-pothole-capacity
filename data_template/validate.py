@@ -2,7 +2,7 @@
 Check a data folder against the data contract. Run before pushing real data.
 
     python validate.py mock/
-    python validate.py ..            # repo root: uses 02_weekly_all_18_districts.csv
+    python validate.py ../311_cleaned   # uses 02_weekly_all_18_districts.csv
 
 Demand file: demand_weekly.csv, or 02_weekly_all_18_districts.csv if that is absent.
 Extra columns (lags, sin/cos, split ...) are allowed; only the key columns are checked.
