@@ -189,7 +189,7 @@ def main():
     solver = greedy_saa if args.fast else solve_saa
     w = load()
     r = requests_per_workorder(w)
-    k = fit_dispersion(w[w["split"] == "train"])
+    k = fit_dispersion(w[w["split"] == "train"], cfg["forecast"])
     items = weekly_inputs(w, k, cfg)
     print(f"r = {r:.3f} requests per closed work order (train weeks)")
 
@@ -218,7 +218,8 @@ def main():
         run("K", budget_from_throughput(k_unit, s0, r), k_unit, a0, METHODS, s0)
     # 5. forecast source: demand model (GLM) vs 4-week average
     for src in ["glm", "ma4"]:
-        its = items if src == cfg["forecast"] else weekly_inputs(w, k, {**cfg, "forecast": src})
+        its = items if src == cfg["forecast"] else weekly_inputs(
+            w, fit_dispersion(w[w["split"] == "train"], src), {**cfg, "forecast": src})
         run("forecast", base, K, a0, ["ILP (SAA)", "Forecast-proportional"], src, its=its)
 
     out = ROOT / "results"

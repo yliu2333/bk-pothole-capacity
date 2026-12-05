@@ -74,17 +74,18 @@ def fig_alpha(s):
                     textcoords="offset points", va="center", color=TEXT, fontsize=9)
     best = d.loc[d["worst_district_wait"].idxmin()]
     ax.annotate(f"α = {best['alpha']:g}: lowest worst-district wait",
-                (best["alpha"], best["worst_district_wait"] * 7), xytext=(-18, 40),
-                textcoords="offset points", ha="right", va="bottom", color=MUTED, fontsize=8,
+                (best["alpha"], best["worst_district_wait"] * 7),
+                xytext=(0, 28), textcoords="offset points",
+                ha="center", va="bottom", color=MUTED, fontsize=8,
                 arrowprops={"arrowstyle": "-", "color": MUTED, "lw": 0.8})
     ax.set_xticks(d["alpha"])
     ax.set_xlim(-0.05, 1.3)
-    ax.set_ylim(0, None)
+    ax.set_ylim(0, d["worst_district_wait"].max() * 7 * 1.25)
     ax.set_xlabel("Minimum-coverage level α  (x_d ≥ ⌊α·N/18⌋)")
     ax.set_ylabel("Average wait beyond arrival week (days)")
-    ax.set_title("A moderate floor helps the worst district; forcing equal shares hurts everyone",
+    ax.set_title("A moderate floor helps the worst district; equal shares raise the average wait",
                  loc="left", color=TEXT, fontsize=10)
-    ax.legend(frameon=False, fontsize=8, loc="upper left")
+    ax.legend(frameon=False, fontsize=8, loc="lower left")
     fig.savefig(OUT / "fig_alpha_tradeoff.png")
     plt.close(fig)
 
