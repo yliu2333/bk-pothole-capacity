@@ -6,12 +6,15 @@ The optimizer only needs two things per (week, district):
     k   - Negative Binomial dispersion (variance = mu + mu^2 / k)
 
 Two forecast sources:
-    "glm"  the demand model's predictions for the test weeks
+    "glm"  the demand model (Negative Binomial GLM) predictions for the test weeks
            (inputs/glm_forecast_mu.csv: week, community_board, mu)
     "ma4"  4-week moving average (past_4w_mean), the earlier placeholder
 
-k is estimated per district on the train split from the 4-week-average residuals,
-because the GLM file only covers the test weeks.
+Dispersion k:
+    "glm"  one k = 1/alpha for all districts, alpha estimated by maximum likelihood
+           on the GLM's training-week fitted values (inputs/glm_train_fitted.csv,
+           column mu_nb). This reproduces the GLM's own alpha (about 0.30).
+    "ma4"  per-district method of moments on 4-week-average residuals.
 """
 from functools import lru_cache
 from pathlib import Path
@@ -21,6 +24,7 @@ import pandas as pd
 
 DISTRICTS = [f"{i:02d} BROOKLYN" for i in range(1, 19)]
 GLM_PATH = Path(__file__).resolve().parent / "inputs" / "glm_forecast_mu.csv"
+GLM_TRAIN_PATH = Path(__file__).resolve().parent / "inputs" / "glm_train_fitted.csv"
 
 
 @lru_cache(maxsize=1)
@@ -42,8 +46,27 @@ def predict_mu(df: pd.DataFrame, source: str = "ma4") -> pd.Series:
     raise ValueError(source)
 
 
-def fit_dispersion(train: pd.DataFrame) -> dict[str, float]:
-    """Method-of-moments NB dispersion per district on the train split."""
+def glm_alpha() -> float:
+    """NB2 alpha by maximum likelihood, mean fixed at the GLM's training fitted values."""
+    from scipy.optimize import minimize_scalar
+    from scipy.special import gammaln
+
+    f = pd.read_csv(GLM_TRAIN_PATH)
+    y, mu = f["new_requests"].to_numpy(), f["mu_nb"].to_numpy()
+
+    def nll(a):
+        r = 1.0 / a
+        return -(gammaln(y + r) - gammaln(r) - gammaln(y + 1)
+                 + r * np.log(r / (r + mu)) + y * np.log(mu / (r + mu))).sum()
+
+    return float(minimize_scalar(nll, bounds=(1e-4, 5.0), method="bounded").x)
+
+
+def fit_dispersion(train: pd.DataFrame, source: str = "ma4") -> dict[str, float]:
+    """NB dispersion k per district (variance = mu + mu^2 / k)."""
+    if source == "glm":
+        k_all = 1.0 / glm_alpha()
+        return {d: k_all for d in DISTRICTS}
     k = {}
     t = train.dropna(subset=["past_4w_mean"])
     for d, g in t.groupby("community_board"):

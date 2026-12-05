@@ -26,9 +26,10 @@ three scenarios: scale = 1.0 (low), 1.2 (medium, default) and 1.4 (high).
 
 We solve an **integer linear program (ILP)** that is the Sample Average Approximation
 (SAA) of a two-stage stochastic program. *S* = 100 demand scenarios are drawn around
-the demand model's forecast (GLM predictions for the test weeks,
-`inputs/glm_forecast_mu.csv`) with Negative Binomial noise, dispersion fitted per
-district on the training weeks:
+the demand model's forecast (Negative Binomial GLM predictions for the test weeks,
+`inputs/glm_forecast_mu.csv`) with Negative Binomial noise. The dispersion is the GLM's
+own: α = 0.30 (variance = μ + 0.30 μ²), estimated by maximum likelihood on its
+training-week fitted values (`inputs/glm_train_fitted.csv`):
 
 ```
 min   (1/S) Σ_s Σ_d u_sd                          expected requests left unresolved
@@ -45,7 +46,7 @@ Size: 18 integer and 1,800 continuous variables; HiGHS solves it in under 1 seco
 
 - **Discrete decisions.** Repair work is dispatched in whole crews and whole days,
   so the allocation is naturally integer. The ILP solves it exactly for any unit
-  size K. At K = 5 the LP relaxation is fractional in 14.1 of 18 districts on average,
+  size K. At K = 5 the LP relaxation is fractional in 13.9 of 18 districts on average,
   so an LP would need a separate rounding step.
 - **Exact and checkable.** The objective is separable and convex in each x_d, so a
   greedy marginal-allocation algorithm reaches the same optimum. It matched the ILP
@@ -77,7 +78,7 @@ Medium capacity scenario (1.2 × observed throughput):
 
 | Method | Avg wait (days) | Worst district wait (days) | Backlog at end |
 | --- | --- | --- | --- |
-| ILP (SAA) | 1.5 | 2.8 (CD 08) | 44 |
+| ILP (SAA) | 1.4 | 2.7 (CD 08) | 43 |
 | Forecast-proportional | 1.5 | 2.7 (CD 08) | 46 |
 | DOT historical | 3.6 | 24.3 (CD 05) | 65 |
 | Last-year share | 4.6 | 28.0 (CD 08) | 101 |
@@ -91,29 +92,33 @@ Findings so far:
 
 1. **Using the current backlog matters most.** At medium capacity the two
    backlog-aware methods cut average wait by more than half relative to DOT's
-   historical split (1.5 vs. 3.6 days) and the worst district's wait from about
+   historical split (1.4–1.5 vs. 3.6 days) and the worst district's wait from about
    24 days to under 3. The gap narrows as capacity grows but holds in all three
    scenarios.
 2. **DOT's historical split leaves some districts behind.** Allocating in proportion
    to where DOT actually closed work orders gives Community District 05 an average
    wait of 24 days in our simulation, while the borough-wide average is under 4.
-3. **The ILP performs on par with a well-designed heuristic.** Average waits of the
-   ILP and the forecast-proportional rule are within 0.15 days in every scenario, and
-   neither is consistently better for the worst district. The ILP's value is
-   guaranteed optimality under explicit constraints, and a benchmark showing that the
-   simple rule is near-optimal.
-4. **A better forecast helps.** Replacing the 4-week moving average with the GLM
-   (test-period MAE 4.2 vs. 4.6 requests per district-week) cuts average wait by about
-   10% for both backlog-aware methods (ILP 1.7 → 1.5 days; forecast-proportional
-   1.7 → 1.5 days).
-5. **Minimum coverage should be moderate.** At this capacity a floor of α ≤ 0.5 does
-   not bind. α = 0.75 gives the lowest worst-district wait (2.4 vs. 2.8 days with no
-   floor) at a small cost in average wait (1.6 vs. 1.5 days). Forcing equal shares
-   (α = 1) raises the worst district's wait to 4.1 days and the average to 1.9, because
-   capacity goes where requests are not.
-6. **Integrality costs little here.** The LP bound is within about 3% of the ILP
-   objective, and LP-plus-rounding changes 1.4 districts per week on average.
-7. **The conclusions do not depend on K.** The backlog-aware methods beat every
+3. **The ILP edges out a well-designed heuristic when capacity is tight.** Its average
+   wait is about 5% lower than the forecast-proportional rule at low and medium
+   capacity (3.6 vs. 3.8 days; 1.4 vs. 1.5) and about the same at high capacity
+   (0.8 vs. 0.8). For the worst district it is better at low capacity (4.5 vs. 5.2 days)
+   and about equal otherwise. The gain is small; the ILP's main value is guaranteed
+   optimality under explicit constraints.
+4. **The ILP needs the right uncertainty.** When scenario noise used a dispersion
+   fitted on 4-week-average residuals, which overstated the GLM's uncertainty, the ILP
+   only matched the heuristic (1.5 days each at medium capacity). With the GLM's own
+   α it pulls ahead (1.4 days).
+5. **A better forecast helps.** The GLM (test-period MAE 4.2 vs. 4.6 requests per
+   district-week) cuts average wait by 12–14% compared with the 4-week moving average
+   (ILP 1.7 → 1.4 days; forecast-proportional 1.7 → 1.5 days).
+6. **Minimum coverage should be moderate.** At this capacity a floor of α ≤ 0.5 does
+   not bind. α = 0.75 gives the lowest worst-district wait (2.4 vs. 2.7 days with no
+   floor) at a small cost in average wait (1.5 vs. 1.4 days). Equal shares (α = 1)
+   raise the average to 1.9 days without helping the worst district further (2.6),
+   because capacity goes where requests are not.
+7. **Integrality costs little here.** The LP bound is within about 3% of the ILP
+   objective, and LP-plus-rounding changes 1.6 districts per week on average.
+8. **The conclusions do not depend on K.** The backlog-aware methods beat every
    baseline at every unit size tested. Results barely change for K ≤ 5; coarser units
    (K ≥ 10) raise waits for every method because capacity cannot be split finely enough.
 
@@ -123,8 +128,8 @@ Average wait (days) by unit size K, medium capacity, α = 0.5:
 | --- | --- | --- | --- | --- | --- |
 | 1 | 1.4 | 1.4 | 3.5 | 3.9 | 19.5 |
 | 2 | 1.4 | 1.4 | 3.5 | 3.7 | 19.4 |
-| 5 | 1.5 | 1.5 | 3.6 | 4.6 | 20.1 |
-| 10 | 1.9 | 1.9 | 4.9 | 5.0 | 19.2 |
+| 5 | 1.4 | 1.5 | 3.6 | 4.6 | 20.1 |
+| 10 | 1.8 | 1.9 | 5.0 | 5.0 | 19.2 |
 | 20 | 3.6 | 3.6 | 9.4 | 30.4 | 57.7 |
 
 A second experiment sets capacity to ρ × forecast demand instead of observed
@@ -136,7 +141,7 @@ throughput (ρ = 1.0 to 1.4); the ranking of methods is the same
 - **Capacity definition.** Main results use all closed work orders (12,806 matched to
   a district, 99.4% of the total). Building capacity from citizen-reported (CTZ) work
   orders only, 46% of the total (r = 4.32), raises waits for every method but keeps
-  the ranking: backlog-aware methods (5.1–5.2 days) beat DOT's historical split
+  the ranking: backlog-aware methods (5.0–5.2 days) beat DOT's historical split
   (8.2), last-year share (8.4) and equal allocation (23.8). See `robustness_ctz.py`
   and `results/robustness_ctz.csv`.
 - **Throughput is not capacity.** Closed work orders show what DOT did, not what it
@@ -147,10 +152,8 @@ throughput (ρ = 1.0 to 1.4); the ranking of methods is the same
   close within 15 days (median 0.9 days); the backtest compares allocation rules
   under the same capacity, not DOT's actual performance.
 - **K is a parameter.** See the table above.
-- **Forecast uncertainty.** The GLM file covers only the test weeks, so the scenario
-  noise uses a dispersion fitted on 4-week-average residuals. This likely overstates
-  the GLM's uncertainty and may be why the ILP does not beat the proportional rule.
-  GLM fitted values for the training weeks would let us fit the dispersion properly.
+- **One dispersion for all districts.** α is a single value, as in the GLM; a
+  district-specific dispersion could change the worst-district results.
 - **Myopic.** Each week ignores its effect on future weeks; a multi-week horizon or
   MDP is the planned extension.
 - **Demand = complaints.** Districts that under-report receive less capacity; the

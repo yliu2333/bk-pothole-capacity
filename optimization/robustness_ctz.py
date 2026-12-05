@@ -22,7 +22,7 @@ DETAIL = ROOT.parent / "dot_311_alignment" / "02_DOT_closed_workorders_assigned.
 
 def main(scale: float = 1.2, K: int = 5, alpha: float = 0.5) -> None:
     w = rb.load()
-    k = fit_dispersion(w[w["split"] == "train"])
+    k = fit_dispersion(w[w["split"] == "train"], rb.CONFIG["forecast"])
     items = rb.weekly_inputs(w, k, rb.CONFIG)
 
     d = pd.read_csv(DETAIL)
