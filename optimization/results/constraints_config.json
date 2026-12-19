@@ -1,0 +1,21 @@
+{
+  "fairness_weight": 20,
+  "weights_tested": [
+    0,
+    5,
+    10,
+    20,
+    50,
+    100
+  ],
+  "seeds": [
+    2026,
+    2027,
+    2028,
+    2029,
+    2030
+  ],
+  "max_avg_increase": 0.05,
+  "validation": "2024",
+  "test": "2025"
+}

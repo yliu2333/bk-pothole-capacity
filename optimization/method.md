@@ -1,7 +1,8 @@
 # Optimization: weekly allocation of repair capacity
 
 Report-ready draft for the progress report (methods + preliminary results).
-All numbers come from `results/summary.csv` and `results/ilp_vs_lp.csv`.
+Numbers come from `results/summary.csv`, `results/ilp_vs_lp.csv` and, for the
+constraints section, `results/constraints_*.csv`.
 
 ## Model
 
@@ -51,8 +52,9 @@ Size: 18 integer and 1,800 continuous variables; HiGHS solves it in under 1 seco
 - **Exact and checkable.** The objective is separable and convex in each x_d, so a
   greedy marginal-allocation algorithm reaches the same optimum. It matched the ILP
   objective in 52 of 52 test weeks, which verifies the implementation.
-- **Constraints stay explicit.** Minimum coverage, and later per-district caps or
-  equity rules, are added as linear constraints without changing the method.
+- **Constraints stay explicit.** Minimum coverage, the deadline rule and the fairness
+  term below are all linear. With the fairness term the districts are no longer
+  separable, so the greedy shortcut is not guaranteed to be optimal and the ILP is needed.
 - **Alternatives considered.** Robust optimization needs an uncertainty set we have
   no basis to choose and tends to be over-conservative. A full MDP over 18 district
   backlogs has an intractable state space; the rolling ILP is its myopic approximation
@@ -102,7 +104,8 @@ Findings so far:
    wait is about 5% lower than the forecast-proportional rule at low and medium
    capacity (3.6 vs. 3.8 days; 1.4 vs. 1.5) and about the same at high capacity
    (0.8 vs. 0.8). For the worst district it is better at low capacity (4.5 vs. 5.2 days)
-   and about equal otherwise. The gain is small; the ILP's main value is guaranteed
+   and about equal otherwise. These are single-seed numbers; over five scenario seeds the
+   gap at medium capacity is about 3% (1.47 vs. 1.51). The gain is small; the ILP's main value is guaranteed
    optimality under explicit constraints.
 4. **The ILP needs the right uncertainty.** When scenario noise used a dispersion
    fitted on 4-week-average residuals, which overstated the GLM's uncertainty, the ILP
@@ -136,6 +139,67 @@ A second experiment sets capacity to ρ × forecast demand instead of observed
 throughput (ρ = 1.0 to 1.4); the ranking of methods is the same
 (`experiment = forecast_rho` in `results/summary.csv`).
 
+## Service rules: deadline and fairness
+
+Two rules are added to the ILP (`solve_constrained` in `model.py`):
+
+```
+min   (1/S) Σ_s Σ_d u_sd + 100·Σ_d v_d + w·z
+s.t.  K·x_d + v_d ≥ b_d              ∀ d     deadline (soft)
+      h_d·z ≥ (1/S) Σ_s u_sd         ∀ d     fairness
+      and all constraints above;  v_d, z ≥ 0
+```
+
+- **Deadline.** Requests left over from last week are finished this week, so each one
+  closes within 14 days, inside the 15-day window in NYC Administrative Code §7-201.
+  The shortfall v_d is penalized rather than forbidden, so the problem stays feasible
+  when capacity is too small.
+- **Fairness.** z is the worst district's expected leftover, in weeks of its usual demand
+  h_d (average of the previous 52 weeks).
+
+The weight w = 20 was chosen on 2024, not on the test year: it gives the lowest
+worst-district wait while keeping the average within 5% of the model without fairness.
+(The 2024 forecasts are the GLM's in-sample fitted values, so they are slightly optimistic.)
+
+Two baselines use course methods. **Point-forecast optimization** solves the same ILP
+with the mean forecast instead of demand scenarios. The **MDP** (`mdp.py`) solves one
+Markov decision process per district, linked by a price on capacity.
+
+2025 test weeks. Methods that depend on the demand scenarios are averaged over five seeds.
+"Past deadline" adds up, over all weeks, the requests still open after the week they were due.
+
+| | Avg wait (days) | | Worst district (days) | | Past deadline | |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Capacity** | **low** | **medium** | **low** | **medium** | **low** | **medium** |
+| ILP | 3.62 | 1.47 | 4.95 | 2.72 | 103 | 0 |
+| ILP + deadline | 3.66 | 1.47 | 4.48 | 2.69 | 79 | 0 |
+| ILP + fairness | 3.89 | 1.48 | 4.39 | 2.21 | 123 | 0 |
+| **ILP + both** | 3.87 | 1.48 | 4.33 | 2.21 | 93 | 0 |
+| MDP (per district) | 3.61 | 1.47 | 4.65 | 2.70 | 102 | 0 |
+| Point-forecast optimization | 5.52 | 1.58 | 7.17 | 3.00 | 2,015 | 73 |
+| Forecast-proportional | 3.79 | 1.51 | 5.18 | 2.67 | 187 | 3 |
+| DOT historical | 12.09 | 3.57 | 49.25 | 24.27 | 9,896 | 1,993 |
+
+![Fairness trade-off](figures/fig_fairness_tradeoff.png)
+
+1. **Fairness is nearly free at medium capacity.** The worst district's wait falls 19%
+   (2.72 → 2.21 days) and the average barely moves (1.47 → 1.48).
+2. **At low capacity there is a real trade-off.** Both rules together cut the worst
+   district's wait 13% (4.95 → 4.33) but raise the average 7% (3.62 → 3.87).
+3. **The deadline rule matters only when capacity is tight.** At low capacity it cuts
+   overdue requests 23% (103 → 79) for a 1% longer average wait. At medium and high
+   capacity the plain ILP already meets the deadline.
+4. **These rules are what make the ILP necessary.** The full model picks a plan the
+   greedy rule would not in about 42 of 52 weeks.
+5. **Planning for uncertainty pays off when capacity is tight.** The point forecast
+   ignores demand spikes and waits 52% longer at low capacity (5.52 vs. 3.62 days).
+6. **The MDP matches the ILP but does not beat it.** Unused capacity cannot be saved for
+   later weeks, so looking ahead adds little. We keep the ILP because the fairness term
+   ties all districts together, which the per-district MDP cannot represent.
+7. **The forecast is the bottleneck.** With perfect knowledge of demand the ILP's average
+   wait would fall from 1.43 to 0.18 days at medium capacity (single seed). No forecast
+   can reach this, but it shows how much of the remaining wait is forecast error.
+
 ## Limitations and next steps
 
 - **Capacity definition.** Main results use all closed work orders (12,806 matched to
@@ -154,7 +218,7 @@ throughput (ρ = 1.0 to 1.4); the ranking of methods is the same
 - **K is a parameter.** See the table above.
 - **One dispersion for all districts.** α is a single value, as in the GLM; a
   district-specific dispersion could change the worst-district results.
-- **Myopic.** Each week ignores its effect on future weeks; a multi-week horizon or
-  MDP is the planned extension.
+- **Myopic.** Each week ignores its effect on future weeks; the MDP baseline
+  above looks ahead and does no better, so this costs little here.
 - **Demand = complaints.** Districts that under-report receive less capacity; the
   minimum-coverage floor only partly offsets this.
