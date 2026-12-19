@@ -16,7 +16,7 @@ D    : demand scenarios drawn from the forecast
 """
 import numpy as np
 from scipy.optimize import LinearConstraint, Bounds, milp
-from scipy.sparse import csr_matrix, hstack, identity, kron, vstack
+from scipy.sparse import block_array, csr_matrix, hstack, identity, kron
 
 
 def min_coverage(N: int, alpha: float, n_districts: int = 18) -> int:
@@ -52,6 +52,55 @@ def solve_saa(scenarios: np.ndarray, K: float, N: int, alpha: float,
         raise RuntimeError(f"solver failed: {res.message}")
     x = res.x[:n]
     return np.round(x).astype(int) if integer else x
+
+
+def solve_constrained(scenarios: np.ndarray, K: float, N: int, alpha: float,
+                      backlog: np.ndarray, usual: np.ndarray,
+                      deadline: bool = True, fairness: float = 0.0,
+                      penalty: float = 100.0) -> np.ndarray:
+    """
+    solve_saa plus two service rules (scenarios already include the backlog):
+
+        min  (1/S) sum_s sum_d u[s,d] + penalty * sum_d v[d] + fairness * z
+        s.t. K x[d] + v[d] >= backlog[d]                  deadline (soft)
+             usual[d] * z  >= (1/S) sum_s u[s,d]          fairness: z = worst district
+             and the solve_saa constraints
+
+    Deadline: last week's leftovers are finished this week, so no request waits
+    past the end of the week after it arrived (at most 14 days, inside the 15-day
+    window in NYC Administrative Code 7-201). v[d] is the shortfall when capacity
+    is too small, so the problem is always feasible.
+    Fairness: z is the largest expected leftover across districts, in weeks of that
+    district's usual demand (usual[d] > 0).
+
+    z couples the districts, so greedy_saa is no longer guaranteed to be optimal.
+    """
+    S, n = scenarios.shape
+    L = min_coverage(N, alpha, n)
+    I, ones = identity(n), csr_matrix(np.ones((1, n)))
+    usual = np.maximum(np.asarray(usual, dtype=float), 1e-6)
+
+    # variables: x (n, integer) | u (S*n) | v (n) | z (1)
+    c = np.concatenate([np.zeros(n), np.full(S * n, 1.0 / S), np.full(n, penalty), [fairness]])
+    mean_u = kron(np.full((1, S), 1.0 / S), I)
+    A = block_array([
+        [kron(np.ones((S, 1)), K * I), identity(S * n), None, None],         # u >= D - K x
+        [ones, None, None, None],                                            # budget
+        [K * I, None, I, None],                                              # deadline
+        [None, -mean_u, None, csr_matrix(usual[:, None])],                   # fairness
+    ], format="csr")
+    lo = np.concatenate([scenarios.reshape(-1), [-np.inf],
+                         backlog if deadline else np.full(n, -np.inf), np.zeros(n)])
+    hi = np.concatenate([np.full(S * n, np.inf), [N], np.full(2 * n, np.inf)])
+    lb = np.concatenate([np.full(n, L), np.zeros(S * n + n + 1)])
+    ub = np.concatenate([np.full(n, N), np.full(S * n + n + 1, np.inf)])
+    integrality = np.concatenate([np.ones(n), np.zeros(S * n + n + 1)])
+
+    res = milp(c, constraints=LinearConstraint(A, lo, hi), bounds=Bounds(lb, ub),
+               integrality=integrality, options={"disp": False, "mip_rel_gap": 0.0})
+    if not res.success:
+        raise RuntimeError(f"solver failed: {res.message}")
+    return np.round(res.x[:n]).astype(int)
 
 
 def expected_unmet(x: np.ndarray, scenarios: np.ndarray, K: float) -> float:

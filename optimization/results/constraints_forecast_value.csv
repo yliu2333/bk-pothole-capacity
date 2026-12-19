@@ -1,0 +1,7 @@
+scale,forecast,avg_wait_days
+1.0,GLM forecast,3.5830367734282325
+1.0,Perfect forecast,1.644958481613286
+1.2,GLM forecast,1.4298932384341636
+1.2,Perfect forecast,0.18102016607354687
+1.4,GLM forecast,0.8220640569395018
+1.4,Perfect forecast,0.034045077105575326

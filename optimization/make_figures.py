@@ -1,4 +1,5 @@
-"""Figures for the progress report, from results/summary.csv."""
+"""Report figures, from results/summary.csv and results/constraints_tradeoff.csv."""
+import json
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -90,9 +91,36 @@ def fig_alpha(s):
     plt.close(fig)
 
 
+def fig_fairness(t, scale=1.2):
+    d = t[t["scale"] == scale].groupby("weight")[["avg_wait_days", "worst_wait_days"]].mean()
+    chosen = json.loads((ROOT / "results" / "constraints_config.json").read_text())["fairness_weight"]
+    x = range(len(d))
+    fig, ax = plt.subplots(figsize=(6.4, 3.6))
+    for col, name, c, mk in [("avg_wait_days", "All districts (average)", "#257de0", "o"),
+                             ("worst_wait_days", "Worst district", "#f47230", "s")]:
+        ax.plot(x, d[col], color=c, lw=2, marker=mk, ms=6,
+                markeredgecolor="white", markeredgewidth=1.5)
+        ax.annotate(name, (x[-1], d[col].iloc[-1]), xytext=(8, 0),
+                    textcoords="offset points", va="center", color=TEXT, fontsize=9)
+    i = list(d.index).index(chosen)
+    ax.axvline(i, color=MUTED, lw=0.8, ls="--")
+    ax.annotate("chosen on 2024 data", (i, 0.15), xytext=(5, 0), textcoords="offset points",
+                color=MUTED, fontsize=8)
+    ax.set_xticks(list(x), [str(w) for w in d.index])
+    ax.set_xlim(-0.2, len(d) + 0.7)
+    ax.set_ylim(0, d["worst_wait_days"].max() * 1.2)
+    ax.set_xlabel("Fairness weight (0 = deadline rule only)")
+    ax.set_ylabel("Average wait beyond arrival week (days)")
+    ax.set_title("At medium capacity, fairness helps the worst district at almost no cost",
+                 loc="left", color=TEXT, fontsize=10)
+    fig.savefig(OUT / "fig_fairness_tradeoff.png")
+    plt.close(fig)
+
+
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
     s = pd.read_csv(ROOT / "results" / "summary.csv")
     fig_capacity(s)
     fig_alpha(s)
+    fig_fairness(pd.read_csv(ROOT / "results" / "constraints_tradeoff.csv"))
     print("figures ->", OUT)
